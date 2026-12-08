@@ -1,107 +1,79 @@
-
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Heng Seng RawBT Printer</title>
-
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Heng Seng AA - RawBT printer test</title>
 <style>
-* {
-    box-sizing: border-box;
-}
-body {
-    background: #171717;
-    color: white;
-    font-family: Arial, sans-serif;
-    margin: 0;
-    padding: 24px;
-}
-.container {
-    max-width: 480px;
-    margin: 30px auto;
-    background: #262626;
-    padding: 24px;
-    border-radius: 12px;
-}
-h2 {
-    color: #C9A646;
-    text-align: center;
-}
-p {
-    text-align: center;
-    color: #cccccc;
-}
-.button {
-    display: block;
-    width: 100%;
-    padding: 16px;
-    margin: 12px 0;
-    border-radius: 6px;
-    text-align: center;
-    text-decoration: none;
-    color: white;
-    font-weight: bold;
-}
-#intentButton {
-    background: #16803C;
-}
-#schemeButton {
-    background: #1769E0;
-}
+*{box-sizing:border-box}body{background:#171717;color:white;font:17px Arial,sans-serif;margin:0;padding:24px}
+main{max-width:500px;margin:25px auto;background:#262626;padding:24px;border-radius:12px}
+h1{font-size:23px;color:#c9a646;text-align:center}p{text-align:center;color:#ddd;line-height:1.5}
+a,button{display:block;width:100%;margin:12px 0;padding:17px;border-radius:6px;text-align:center;text-decoration:none;font:inherit;font-weight:bold;color:white;border:0;background:#16803c;cursor:pointer}
+#backup{background:#1769e0}#back{background:#444}a[aria-disabled=true]{opacity:.4;pointer-events:none}
+#preview{white-space:pre-wrap;overflow-wrap:anywhere;background:white;color:#111;padding:15px;font:14px monospace;line-height:1.35;border-radius:5px}
+small{display:block;text-align:center;color:#e8c76a;line-height:1.4}
 </style>
 </head>
-
 <body>
-
-<div class="container">
-
-<h2>HENG SENG AA TRADING</h2>
-
+<main>
+<h1>HENG SENG AA TRADING</h1>
 <p>58mm Bluetooth Printer</p>
-
-<a id="intentButton" class="button">
-    Test 1 - Android Intent
-</a>
-
-<a id="schemeButton" class="button">
-    Test 2 - RawBT Scheme
-</a>
-
-<p id="status">Printer ready for testing</p>
-
-</div>
-
+<small>TEST VERSION — use sample orders only</small>
+<p id="status" role="status">Loading...</p>
+<pre id="preview" hidden></pre>
+<a id="primary" aria-disabled="true">Print Order</a>
+<a id="backup" aria-disabled="true">Alternative Print</a>
+<button id="back" type="button">Back</button>
+<p>Only use Alternative Print if the first button did not print.</p>
+</main>
 <script>
-
-const receipt = [
-    "HENG SENG AA TRADING",
-    "--------------------------------",
-    "58mm PRINTER TEST",
-    "Xiaomi Pad 6",
-    "RawBT Bluetooth Printer",
-    "--------------------------------",
-    "DIXY",
-    "3 CTN x RM 9.00",
-    "TOTAL                   RM 27.00",
-    "--------------------------------",
-    "THANK YOU",
-    "",
-    "",
-    ""
-].join("\n");
-
-const base64 = btoa(receipt);
-
-document.getElementById("intentButton").href =
-    "intent:base64," + base64 +
-    "#Intent;scheme=rawbt;" +
-    "package=ru.a402d.rawbtprinter;end;";
-
-document.getElementById("schemeButton").href =
-    "rawbt:base64," + base64;
-
+(function(){
+    const primary = document.getElementById('primary');
+    const backup = document.getElementById('backup');
+    const status = document.getElementById('status');
+    const preview = document.getElementById('preview');
+    const hash = location.hash;
+    const test = !hash;
+    let payload;
+    document.getElementById('back').addEventListener('click', () => history.back());
+    try {
+        if (test) {
+            const receipt = '\x1B@HENG SENG AA TRADING\n58mm PRINTER TEST\n--------------------------------\nDIXY\n3 CTN x RM 9.00\nTOTAL                   RM 27.00\n--------------------------------\nTHANK YOU\n\n\n';
+            payload = btoa(receipt);
+        } else {
+            if (!hash.startsWith('#receipt=')) throw new Error('Invalid print link.');
+            payload = decodeURIComponent(hash.slice(9));
+            if (payload.length > 100000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(payload)) throw new Error('Invalid receipt data.');
+        }
+        const raw = atob(payload);
+        if (!raw.startsWith('\x1B@') || /[^\x00-\x7F]/.test(raw)) throw new Error('Invalid receipt format.');
+        // Only permit the ESC/POS commands used by the Wix receipt formatter.
+        const visible = raw.replace(/\x1B@/g, '').replace(/\x1BE[\x00\x01]/g,'');
+        if (/[^\x20-\x7E\n]/.test(visible)) throw new Error('Unexpected printer command.');
+        if (!test && !visible.includes('HENG SENG AA TRADING')) throw new Error('Invalid company receipt.');
+        if (!test) {
+            // Remove sensitive link data from current URL as soon as it is read.
+            // Reloading this page will enter test mode, not silently reprint.
+            history.replaceState(null, '', location.pathname);
+        }
+        preview.textContent = visible.trimEnd();
+        preview.hidden = false;
+        primary.href = 'intent:base64,' + payload + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;';
+        backup.href = 'rawbt:base64,' + payload;
+        primary.removeAttribute('aria-disabled');
+        backup.removeAttribute('aria-disabled');
+        if (test) {
+            primary.textContent = 'Test 1 - Android Intent';
+            backup.textContent = 'Test 2 - RawBT Scheme';
+        }
+        status.textContent = test ? 'Test receipt only — not a saved order.' : 'Receipt ready. Check the preview before printing.';
+    } catch (err) {
+        status.textContent = 'Cannot load receipt. Return to Wix and try again.';
+    }
+})();
 </script>
-
 </body>
 </html>
